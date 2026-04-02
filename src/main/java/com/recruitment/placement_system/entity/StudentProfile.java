@@ -46,6 +46,9 @@ public class StudentProfile {
     private String softSkills;
     private String techSkills;
 
+    // Resume URL
+    private String resumeUrl;
+
     public Long getId() { return id; }
     public Long getUserId() { return userId; }
     public void setUserId(Long userId) { this.userId = userId; }
@@ -87,4 +90,6 @@ public class StudentProfile {
     public void setSoftSkills(String softSkills) { this.softSkills = softSkills; }
     public String getTechSkills() { return techSkills; }
     public void setTechSkills(String techSkills) { this.techSkills = techSkills; }
+    public String getResumeUrl() { return resumeUrl; }
+    public void setResumeUrl(String resumeUrl) { this.resumeUrl = resumeUrl; }
 }

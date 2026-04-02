@@ -2,7 +2,6 @@ package com.recruitment.placement_system.controller;
 
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -30,7 +29,7 @@ public class ApplicationController {
     private PatDriveRepository patDriveRepository;
 
     @Autowired
-    private StudentProfileRepository studentProfileRepository; // ✅ NEW: Need this to check student department
+    private StudentProfileRepository studentProfileRepository;
 
     // ✅ Apply for a drive
     @PostMapping
@@ -103,10 +102,19 @@ public class ApplicationController {
         response.put("driveId", drive.getId());
         response.put("company", drive.getCompany());
         response.put("role", drive.getRole());
+        
+        // Added new fields for the frontend to display
+        response.put("jobType", drive.getJobType());
+        response.put("ctc", drive.getCtc());
+        
         response.put("driveDate", drive.getDriveDate());
         response.put("driveTime", drive.getDriveTime());
         response.put("venue", drive.getVenue());
-        response.put("eligibility", drive.getEligibility());
+        
+        // Replaced old generic 'getEligibility' with the new structured fields
+        response.put("minCgpa", drive.getMinCgpa());
+        response.put("eligibleBranches", drive.getEligibleBranches());
+        
         response.put("rounds", drive.getRounds());
         response.put("driveStatus", drive.getStatus());
         response.put("stage", application.getStage());
@@ -115,14 +123,15 @@ public class ApplicationController {
         return response;
     }
 
-    private boolean isVisibleToStudents(PatDrive drive) {
+   private boolean isVisibleToStudents(PatDrive drive) {
         String status = drive.getStatus();
         if (status == null || status.isBlank()) {
             return true;
         }
 
-        String normalized = status.trim().toLowerCase(Locale.ROOT);
-        return !Set.of("closed", "completed", "archived", "deleted", "cancelled", "canceled")
+        String normalized = status.trim().toLowerCase(java.util.Locale.ROOT);
+        // Blocks jobs that are pending TPO approval or rejected
+        return !java.util.Set.of("closed", "completed", "archived", "deleted", "cancelled", "canceled", "pending approval", "rejected")
             .contains(normalized);
     }
 

@@ -61,7 +61,8 @@ export default function SignupPage({ onGoHome, onGoLogin }) {
       const data = await res.json();
       if (res.ok) {
         alert("Email verified successfully! You can now sign in.");
-        onGoLogin();
+        // ✅ FIX: Pass the registered role back to the App so it updates the Login Page!
+        onGoLogin(role); 
       } else {
         setError(data.message || "Invalid OTP. Please try again.");
       }
@@ -202,7 +203,8 @@ export default function SignupPage({ onGoHome, onGoLogin }) {
         </button>
 
         <div className="bottom-links">
-          <span>Already have an account? <a onClick={onGoLogin}>Sign in</a></span>
+          {/* ✅ FIX: Pass the role back if they click "Already have an account? Sign in" */}
+          <span>Already have an account? <a onClick={() => onGoLogin(role || "Student")}>Sign in</a></span>
           <button className="back-btn" onClick={onGoHome}>Go to home page</button>
         </div>
 

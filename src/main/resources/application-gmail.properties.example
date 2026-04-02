@@ -3,8 +3,8 @@
 
 spring.mail.host=smtp.gmail.com
 spring.mail.port=587
-spring.mail.username=yourgmail@gmail.com
-spring.mail.password=your16characterapppassword
+spring.mail.username=syedjunaidhussaininamdar2004@gmail.com
+spring.mail.password=bujv jepa wicd azcz
 spring.mail.properties.mail.smtp.auth=true
 spring.mail.properties.mail.smtp.starttls.enable=true
 spring.mail.properties.mail.smtp.starttls.required=true

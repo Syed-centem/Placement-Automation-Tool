@@ -8,6 +8,8 @@ import SignupPage from "./pages/SignupPage";
 import StudentDashboard from "./pages/StudentDashboard";
 import CoordinatorDashboard from "./pages/CoordinatorDashboard";
 import TpoDashboard from "./pages/TpoDashboard";
+import AdminDashboard from "./pages/AdminDashboard";
+import HrDashboard from "./pages/HrDashboard"; // ✅ IMPORT HR DASHBOARD
 
 function normalizeUser(rawUser) {
   if (!rawUser) return null;
@@ -59,7 +61,12 @@ function InfoPageWrapper() {
 function LoginPageWrapper({ onLoginSuccess }) {
   const navigate = useNavigate();
   const params = new URLSearchParams(window.location.search);
-  const role = params.get("role") || "Student";
+  
+  let rawRole = params.get("role") || "Student";
+  let role = rawRole.charAt(0).toUpperCase() + rawRole.slice(1).toLowerCase();
+  if (rawRole.toUpperCase() === "TPO") role = "TPO";
+  if (rawRole.toUpperCase() === "HR") role = "HR"; // ✅ Ensure HR text is formatted
+
   return (
     <LoginPage
       role={role}
@@ -70,6 +77,8 @@ function LoginPageWrapper({ onLoginSuccess }) {
         if (data.role === "STUDENT")          navigate("/student");
         else if (data.role === "COORDINATOR") navigate("/coordinator");
         else if (data.role === "TPO")         navigate("/tpo");
+        else if (data.role === "ADMIN")       navigate("/admin"); 
+        else if (data.role === "HR")          navigate("/hr"); // ✅ ROUTE HR TO DASHBOARD
         else alert("Login successful! Role: " + data.role + "\n(Dashboard coming soon)");
       }}
     />
@@ -79,9 +88,12 @@ function LoginPageWrapper({ onLoginSuccess }) {
 function SignupPageWrapper() {
   const navigate = useNavigate();
   return (
-    <SignupPage
-      onGoHome={() => navigate("/")}
-      onGoLogin={() => navigate("/login")}
+    <SignupPage 
+      onGoHome={() => navigate("/")} 
+      onGoLogin={(registeredRole) => {
+        if (registeredRole) navigate(`/login?role=${registeredRole}`);
+        else navigate("/login");
+      }}
     />
   );
 }
@@ -113,6 +125,25 @@ function TpoWrapper({ user, onLogout }) {
   );
 }
 
+function AdminWrapper({ user, onLogout }) {
+  const navigate = useNavigate();
+  return (
+    <Protected user={user} role="ADMIN">
+      <AdminDashboard user={user} onLogout={() => { onLogout(); navigate("/"); }} />
+    </Protected>
+  );
+}
+
+// ✅ NEW: HR Wrapper function
+function HrWrapper({ user, onLogout }) {
+  const navigate = useNavigate();
+  return (
+    <Protected user={user} role="HR">
+      <HrDashboard user={user} onLogout={() => { onLogout(); navigate("/"); }} />
+    </Protected>
+  );
+}
+
 export default function App() {
   const [user, setUser] = useState(loadUser);
   const [infoKey, setInfoKey] = useState("announcements");
@@ -128,7 +159,7 @@ export default function App() {
     setUser(normalizedUser);
     saveUser(normalizedUser);
   }
-  function handleLogout()           { setUser(null); saveUser(null); }
+  function handleLogout() { setUser(null); saveUser(null); }
 
   return (
     <BrowserRouter>
@@ -140,10 +171,11 @@ export default function App() {
         <Route path="/student"     element={<StudentWrapper     user={user} onLogout={handleLogout} />} />
         <Route path="/coordinator" element={<CoordinatorWrapper user={user} onLogout={handleLogout} />} />
         <Route path="/tpo"         element={<TpoWrapper         user={user} onLogout={handleLogout} />} />
+        <Route path="/admin"       element={<AdminWrapper       user={user} onLogout={handleLogout} />} />
+        <Route path="/hr"          element={<HrWrapper          user={user} onLogout={handleLogout} />} /> {/* ✅ ADDED HR ROUTE */}
         <Route path="*"            element={<Navigate to="/" replace />} />
       </Routes>
 
-      {/* 🌙 / ☀️ floating theme toggle — visible on every page */}
       <button className="theme-toggle" onClick={() => setDark(d => !d)} title="Toggle theme">
         {dark ? "☀️" : "🌙"}
       </button>
