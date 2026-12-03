@@ -1,4 +1,4 @@
-# Recruitment Drive Management System
+# PLACEMENT AUTOMATION TOOL(Recruitment Drive Management System)
 ### VTU Internship 2026 — Team 20 | Java Full Stack
 
 A complete backend REST API system for managing campus recruitment drives, student applications, eligibility filtering, and conversion analytics — integrated across Team 1 (Auth), Team 2 (Recruitment), and Team 3 (Frontend/Analytics).
