@@ -56,7 +56,6 @@ public class StudentProfile {
     // Resume & Extracted Text (PDFBox)
     private String resumeUrl;
     @Lob
-    @Column(columnDefinition = "LONGTEXT")
     private String resumeText;
 
     // Verification & Document Vault

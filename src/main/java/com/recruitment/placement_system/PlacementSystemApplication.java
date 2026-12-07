@@ -36,12 +36,28 @@ public class PlacementSystemApplication {
             }
 
             Map<String, Object> overrides = new HashMap<>();
+            String postgresUrl = env.getProperty("DATABASE_URL");
             String mysqlUrl = env.getProperty("MYSQL_URL");
             if (!hasText(mysqlUrl)) {
                 mysqlUrl = env.getProperty("MYSQL_PUBLIC_URL");
             }
 
-            if (hasText(mysqlUrl) && mysqlUrl.startsWith("mysql://")) {
+            if (hasText(postgresUrl) && (postgresUrl.startsWith("postgres://") || postgresUrl.startsWith("postgresql://"))) {
+                try {
+                    URI uri = URI.create(postgresUrl.replaceFirst("^postgres://", "postgresql://"));
+                    String host = uri.getHost();
+                    int port = uri.getPort() > 0 ? uri.getPort() : 5432;
+                    String db = uri.getPath() != null && uri.getPath().startsWith("/")
+                            ? uri.getPath().substring(1) : "postgres";
+                    overrides.put("spring.datasource.url", "jdbc:postgresql://" + host + ":" + port + "/" + db);
+                    if (hasText(uri.getUserInfo())) {
+                        String[] parts = uri.getUserInfo().split(":", 2);
+                        overrides.put("spring.datasource.username", parts[0]);
+                        if (parts.length > 1) overrides.put("spring.datasource.password", parts[1]);
+                    }
+                } catch (Exception ignored) {
+                }
+            } else if (hasText(mysqlUrl) && mysqlUrl.startsWith("mysql://")) {
                 try {
                     URI uri = URI.create(mysqlUrl);
                     String host = uri.getHost();
