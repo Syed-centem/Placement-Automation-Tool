@@ -1,0 +1,6 @@
+PAT/node_modules
+PAT/dist
+target
+.git
+uploads
+*.log

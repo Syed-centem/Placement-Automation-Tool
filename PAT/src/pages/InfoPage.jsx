@@ -1,58 +1,82 @@
 import { useEffect, useState } from "react";
+import { ArrowLeft, Sun, Moon } from "lucide-react";
+import { apiJson } from "../services/api";
+import { CardSkeleton, EmptyState } from "../components/Skeletons";
 
 const infoData = {
-  announcements: { title: "Announcements", subtitle: "Latest placement news and updates", icon: "📢" },
-  companies:     { title: "About Companies", subtitle: "Profiles of recruiting companies", icon: "🏢" },
-  drives:        { title: "Drive Schedules", subtitle: "Upcoming placement drive dates", icon: "📅" },
-  partnerships:  { title: "Our Partnerships", subtitle: "Companies we have partnered with", icon: "🤝" },
-  global:        { title: "Global Footprints", subtitle: "Our reach across industries and locations", icon: "🌍" },
+  announcements: { title: "Announcements & Circulars", subtitle: "Latest campus placement news and policy updates", icon: "📢" },
+  companies: { title: "Recruiting Partners", subtitle: "Profiles of active hiring companies", icon: "🏢" },
+  drives: { title: "Drive Schedules", subtitle: "Upcoming campus recruitment calendars", icon: "📅" },
+  partnerships: { title: "Our Partnerships", subtitle: "Strategic industry-academia MoUs", icon: "🤝" },
+  global: { title: "Global Footprints", subtitle: "Placement reach across cities and sectors", icon: "🌍" },
 };
 
-export default function InfoPage({ infoKey, onGoHome }) {
+export default function InfoPage({ infoKey, onGoHome, dark, onToggleTheme }) {
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
-  const d = infoData[infoKey] || {};
+  const d = infoData[infoKey] || infoData.announcements;
 
   useEffect(() => {
-    setLoading(true);
-    fetch(`http://localhost:8080/api/content/${infoKey}`)
-      .then(r => r.json())
-      .then(data => { setItems(data); setLoading(false); })
-      .catch(() => { setItems([]); setLoading(false); });
+    let active = true;
+    apiJson(`/api/content/${infoKey}`)
+      .then((data) => {
+        if (active) setItems(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (active) setItems([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
   }, [infoKey]);
 
   return (
-    <div className="info-page">
-      <div className="navbar">
-        <div className="logo" onClick={onGoHome}>Placement<span>Portal</span></div>
-        <nav><a onClick={onGoHome}>← Back to Home</a></nav>
-      </div>
-      <div className="info-header">
-        <h1>{d.title}</h1>
-        <p>{d.subtitle}</p>
-      </div>
-      <div className="info-body">
-        {loading ? (
-          <p style={{ color: '#aaa', textAlign: 'center', padding: '40px' }}>Loading...</p>
-        ) : items.length === 0 ? (
-          <div className="info-placeholder">
-            <div className="big-icon">{d.icon}</div>
-            <h3>No {d.title} yet</h3>
-            <p>Nothing has been added here yet.</p>
-            <button className="back-home-btn" onClick={onGoHome}>← Back to Home</button>
+    <div>
+      <header className="top-nav">
+        <div className="brand-link" onClick={onGoHome}>
+          <div className="brand-mark">P</div>
+          <span>PAT Career OS</span>
+        </div>
+        <div className="top-nav-links">
+          <button className="btn-secondary" onClick={onGoHome}>
+            <ArrowLeft size={15} /> Back to Home
+          </button>
+          <button className="icon-btn" onClick={onToggleTheme}>
+            {dark ? <Sun size={17} /> : <Moon size={17} />}
+          </button>
+        </div>
+      </header>
+
+      <div className="section-wrap">
+        <div className="page-head">
+          <div>
+            <h1>{d.icon} {d.title}</h1>
+            <p>{d.subtitle}</p>
           </div>
+        </div>
+
+        {loading ? (
+          <CardSkeleton count={3} />
+        ) : items.length === 0 ? (
+          <EmptyState
+            icon={d.icon}
+            title={`No ${d.title} published yet`}
+            description="Placement coordinators will post updates here shortly."
+            actionLabel="Return Home"
+            onAction={onGoHome}
+          />
         ) : (
-          <>
-            {items.map(item => (
-              <div className="content-item" key={item.id} style={{ marginBottom: 16 }}>
-                <div className="ci-text">
-                  <h4>{item.title}</h4>
-                  <p>{item.body || ''}</p>
-                </div>
+          <div className="stack-md">
+            {items.map((item) => (
+              <div className="panel-card" key={item.id}>
+                <h3 style={{ marginBottom: 8 }}>{item.title}</h3>
+                <p className="muted-text" style={{ fontSize: 14, lineHeight: 1.65 }}>
+                  {item.body || ""}
+                </p>
               </div>
             ))}
-            <button className="back-home-btn" onClick={onGoHome} style={{ marginTop: 10 }}>← Back to Home</button>
-          </>
+          </div>
         )}
       </div>
     </div>

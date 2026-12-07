@@ -1,221 +1,168 @@
 import { useState } from "react";
+import { ArrowLeft, Sun, Moon, MailCheck } from "lucide-react";
+import { apiJson } from "../services/api";
+import { useToast } from "../context/ToastContext";
 
-export default function SignupPage({ onGoHome, onGoLogin }) {
+export default function SignupPage({ onGoHome, onGoLogin, dark, onToggleTheme }) {
+  const toast = useToast();
+  const [step, setStep] = useState(1);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [role, setRole] = useState("STUDENT");
+  const [otp, setOtp] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  // step 1 = signup form, step 2 = OTP verification
-  const [step,      setStep]      = useState(1);
-
-  // Step 1 state
-  const [name,      setName]      = useState("");
-  const [email,     setEmail]     = useState("");
-  const [password,  setPassword]  = useState("");
-  const [role,      setRole]      = useState("");
-  const [error,     setError]     = useState("");
-  const [loading,   setLoading]   = useState(false);
-
-  // Step 2 state
-  const [otp,       setOtp]       = useState("");
-  const [resendMsg, setResendMsg] = useState("");
-
-  // ── Step 1: Signup → sends OTP ────────────────────────────────────────────
-  async function handleSignup() {
+  async function handleSignup(e) {
+    e.preventDefault();
     setError("");
-    if (!name || !email || !password || !role) {
-      setError("Please fill in all fields.");
+    if (!name.trim() || !email.trim() || password.length < 6) {
+      setError("Please fill all required fields (password min 6 characters).");
       return;
     }
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/signup", {
+      const data = await apiJson("/api/auth/signup", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fullName: name, email, password, role })
+        body: JSON.stringify({ fullName: name, email, password, phoneNumber, role }),
       });
-      const data = await res.json();
-      if (res.ok) {
-        setStep(2); // move to OTP screen
-      } else {
-        setError(data.message || "Registration failed.");
-      }
-    } catch {
-      setError("Cannot connect to server. Make sure backend is running.");
+      toast.success(data.message || "OTP sent to your email!");
+      setStep(2);
+    } catch (err) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
   }
 
-  // ── Step 2: Verify OTP ────────────────────────────────────────────────────
-  async function handleVerifyOtp() {
+  async function handleVerifyOtp(e) {
+    e.preventDefault();
     setError("");
-    if (!otp || otp.length !== 6) {
-      setError("Please enter the 6-digit OTP.");
-      return;
-    }
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/verify-otp", {
+      await apiJson("/api/auth/verify-otp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, otp })
+        body: JSON.stringify({ email, otp }),
       });
-      const data = await res.json();
-      if (res.ok) {
-        alert("Email verified successfully! You can now sign in.");
-        // ✅ FIX: Pass the registered role back to the App so it updates the Login Page!
-        onGoLogin(role); 
-      } else {
-        setError(data.message || "Invalid OTP. Please try again.");
-      }
-    } catch {
-      setError("Cannot connect to server. Make sure backend is running.");
+      toast.success("Email verified! You can now sign in.");
+      onGoLogin(role);
+    } catch (err) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
   }
 
-  // ── Step 2: Resend OTP ────────────────────────────────────────────────────
-  async function handleResendOtp() {
+  async function handleResend() {
     setError("");
-    setResendMsg("");
     try {
-      const res = await fetch("/api/auth/resend-otp", {
+      const res = await apiJson("/api/auth/resend-otp", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email })
+        body: JSON.stringify({ email }),
       });
-      const data = await res.json();
-      if (res.ok) {
-        setResendMsg("New OTP sent to " + email);
-      } else {
-        setError(data.message || "Failed to resend OTP.");
-      }
-    } catch {
-      setError("Cannot connect to server.");
+      toast.info(res.message || "New OTP sent");
+    } catch (err) {
+      setError(err.message);
     }
   }
 
-  // ── Render Step 2: OTP Verification ──────────────────────────────────────
-  if (step === 2) {
-    return (
-      <div className="login-page">
-        <div className="login-left">
-
-          <div className="portal-name">Placement Automation Tool</div>
-          <div className="portal-sub">Email Verification</div>
-
-          <div style={{ fontSize: 40, marginBottom: 8 }}>📧</div>
-          <h2>Verify Your Email</h2>
-          <p className="subtitle">
-            We sent a 6-digit OTP to<br />
-            <strong>{email}</strong>
-          </p>
-          <p style={{ fontSize: 12, color: '#888', marginBottom: 16 }}>
-            Check your inbox. If email is not configured, check the Eclipse console.
-          </p>
-
-          {error     && <div style={{ color: 'red',   fontSize: 13, marginBottom: 8 }}>{error}</div>}
-          {resendMsg && <div style={{ color: 'green', fontSize: 13, marginBottom: 8 }}>{resendMsg}</div>}
-
-          <div className="field">
-            <label>Enter OTP</label>
-            <input
-              type="text"
-              value={otp}
-              maxLength={6}
-              onChange={e => setOtp(e.target.value.replace(/\D/g, ""))}
-              placeholder="6-digit OTP"
-              style={{ textAlign: 'center', fontSize: 24, letterSpacing: 8, fontWeight: 'bold' }}
-              autoComplete="off"
-            />
-          </div>
-
-          <button className="submit-btn" onClick={handleVerifyOtp} disabled={loading}>
-            {loading ? "Verifying..." : "Verify OTP"}
-          </button>
-
-          <div className="bottom-links" style={{ marginTop: 12 }}>
-            <a onClick={handleResendOtp} style={{ cursor: 'pointer' }}>
-              Resend OTP
-            </a>
-            <a onClick={() => { setStep(1); setOtp(""); setError(""); setResendMsg(""); }}
-               style={{ cursor: 'pointer', marginLeft: 16 }}>
-              ← Change Email
-            </a>
-          </div>
-
-          <div className="bottom-links" style={{ marginTop: 8 }}>
-            <button className="back-btn" onClick={onGoHome}>Go to home page</button>
-          </div>
-
-        </div>
-
-        <div className="login-right">
-          <img src="https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=900&q=80" alt="Campus" />
-          <div className="overlay"></div>
-          <div className="overlay-text">
-            <h2>Your career journey starts here.</h2>
-            <p>Manage placements, connect with companies, and track your progress — all in one platform.</p>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // ── Render Step 1: Signup Form ────────────────────────────────────────────
   return (
-    <div className="login-page">
-      <div className="login-left">
-
-        <div className="portal-name">Placement Automation Tool</div>
-        <div className="portal-sub">Create your account</div>
-        <h2>Sign Up</h2>
-        <p className="subtitle">An OTP will be sent to your email to verify your account.</p>
-
-        <div className="field">
-          <label>Full Name</label>
-          <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="Your full name" autoComplete="off" />
-        </div>
-        <div className="field">
-          <label>Email</label>
-          <input type="text" value={email} onChange={e => setEmail(e.target.value)} placeholder="name@example.com" autoComplete="off" />
-        </div>
-        <div className="field">
-          <label>Password</label>
-          <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="Create a password" autoComplete="new-password" />
-        </div>
-        <div className="field">
-          <label>Role</label>
-          <select value={role} onChange={e => setRole(e.target.value)}
-            style={{ padding:'12px 14px', border:'1.5px solid #e8e8e8', borderRadius:8, fontSize:15, color:'#2d1a0e', background:'#fafafa', width:'100%' }}>
-            <option value="">Select your role</option>
-            <option value="STUDENT">Student</option>
-            <option value="COORDINATOR">Coordinator</option>
-            <option value="TPO">TPO</option>
-            <option value="ADMIN">Admin</option>
-            <option value="HR">HR</option>
-          </select>
+    <div className="auth-split">
+      <div className="auth-pane">
+        <div className="toolbar-row" style={{ marginBottom: 28 }}>
+          <button className="btn-secondary" onClick={onGoHome}>
+            <ArrowLeft size={14} /> Home
+          </button>
+          <button className="icon-btn" onClick={onToggleTheme}>
+            {dark ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
         </div>
 
-        {error && <div style={{ color:'red', fontSize:13, marginBottom:8 }}>{error}</div>}
+        {step === 2 ? (
+          <form className="stack-md" onSubmit={handleVerifyOtp}>
+            <div className="stat-icon" style={{ width: 48, height: 48 }}>
+              <MailCheck size={24} />
+            </div>
+            <h1 style={{ fontSize: 26, fontWeight: 800 }}>Verify Your Email</h1>
+            <p className="muted-text">
+              Enter the 6-digit OTP sent to <strong>{email}</strong> (or check backend logs if SMTP is off).
+            </p>
+            <div className="field-group">
+              <label>6-Digit OTP</label>
+              <input
+                className="input mono"
+                style={{ fontSize: 22, letterSpacing: 6, textAlign: "center" }}
+                maxLength={6}
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                placeholder="000000"
+              />
+            </div>
+            {error && <div className="pill pill-danger">{error}</div>}
+            <button className="btn-primary" type="submit" disabled={loading}>
+              {loading ? "Verifying..." : "Verify & Activate Account"}
+            </button>
+            <div className="toolbar-row">
+              <button type="button" className="text-btn" onClick={handleResend}>Resend OTP</button>
+              <button type="button" className="text-btn" onClick={() => setStep(1)}>← Change Email</button>
+            </div>
+          </form>
+        ) : (
+          <form className="stack-md" onSubmit={handleSignup}>
+            <div>
+              <span className="pill pill-indigo">Create Account</span>
+              <h1 style={{ fontSize: 26, fontWeight: 800, marginTop: 10 }}>Join PAT Career OS</h1>
+              <p className="muted-text">Register as a Student, TPO, Recruiter, or Coordinator.</p>
+            </div>
 
-        <button className="submit-btn" onClick={handleSignup} disabled={loading}>
-          {loading ? "Sending OTP..." : "Create Account & Send OTP"}
-        </button>
+            <div className="field-group">
+              <label>Full Name</label>
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Aarav Sharma" required />
+            </div>
+            <div className="field-group">
+              <label>Email Address</label>
+              <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@college.edu" required />
+            </div>
+            <div className="field-group">
+              <label>Phone Number</label>
+              <input className="input" value={phoneNumber} onChange={(e) => setPhoneNumber(e.target.value)} placeholder="+91 98765 43210" />
+            </div>
+            <div className="field-group">
+              <label>Password</label>
+              <input className="input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Min 6 characters" required />
+            </div>
+            <div className="field-group">
+              <label>Role</label>
+              <select className="select-input" value={role} onChange={(e) => setRole(e.target.value)}>
+                <option value="STUDENT">Student</option>
+                <option value="HR">Recruiter / Company HR</option>
+                <option value="TPO">TPO / Placement Admin</option>
+                <option value="COORDINATOR">Placement Coordinator</option>
+              </select>
+            </div>
 
-        <div className="bottom-links">
-          {/* ✅ FIX: Pass the role back if they click "Already have an account? Sign in" */}
-          <span>Already have an account? <a onClick={() => onGoLogin(role || "Student")}>Sign in</a></span>
-          <button className="back-btn" onClick={onGoHome}>Go to home page</button>
-        </div>
+            {error && <div className="pill pill-danger">{error}</div>}
 
+            <button className="btn-primary" type="submit" disabled={loading}>
+              {loading ? "Creating Account..." : "Create Account & Send OTP"}
+            </button>
+
+            <div style={{ textAlign: "center", fontSize: 13 }} className="muted-text">
+              Already registered? <a onClick={() => onGoLogin(role)}>Sign in</a>
+            </div>
+          </form>
+        )}
       </div>
 
-      <div className="login-right">
-        <img src="https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=900&q=80" alt="Campus" />
-        <div className="overlay"></div>
-        <div className="overlay-text">
-          <h2>Your career journey starts here.</h2>
-          <p>Manage placements, connect with companies, and track your progress — all in one platform.</p>
+      <div className="auth-visual">
+        <div className="auth-visual-card">
+          <h2>One Unified Placement Platform</h2>
+          <p>
+            Students get AI ATS feedback, mock coding readiness tests, and one-click drive applications.
+            TPOs and Recruiters get visual Kanban pipelines and instant NAAC/NBA analytics.
+          </p>
         </div>
       </div>
     </div>

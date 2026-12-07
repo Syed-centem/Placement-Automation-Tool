@@ -6,8 +6,10 @@ import com.recruitment.placement_system.repository.PatDriveRepository;
 import com.recruitment.placement_system.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -23,68 +25,86 @@ public class AdminController {
     @Autowired
     private PatDriveRepository patDriveRepository;
 
-    // ✅ GLOBAL SYSTEM STATE (In-memory for quick toggling)
-    public static boolean isMaintenanceMode = false;
+    public static volatile boolean isMaintenanceMode = false;
 
-    // ── Get System Stats ──────────────────────────────────────────────────────
     @GetMapping("/stats")
+    @PreAuthorize("hasAnyRole('ADMIN','TPO')")
     public ResponseEntity<?> getStats() {
         List<User> users = userRepository.findAll();
-        
+
         long students = users.stream().filter(u -> u.getRole() == Role.STUDENT).count();
         long tpos = users.stream().filter(u -> u.getRole() == Role.TPO).count();
         long coordinators = users.stream().filter(u -> u.getRole() == Role.COORDINATOR).count();
-        
-        long activeDrives = patDriveRepository.findAll().stream()
-            .filter(d -> "Open".equalsIgnoreCase(d.getStatus()))
-            .count();
+        long recruiters = users.stream().filter(u -> u.getRole() == Role.HR || u.getRole() == Role.RECRUITER).count();
 
-        return ResponseEntity.ok(Map.of(
-            "totalStudents", students,
-            "totalTpos", tpos,
-            "totalCoordinators", coordinators,
-            "activeDrives", activeDrives
-        ));
+        long activeDrives = patDriveRepository.findAll().stream()
+                .filter(d -> "Open".equalsIgnoreCase(d.getStatus()))
+                .count();
+
+        Map<String, Object> stats = new LinkedHashMap<>();
+        stats.put("totalStudents", students);
+        stats.put("totalTpos", tpos);
+        stats.put("totalCoordinators", coordinators);
+        stats.put("totalRecruiters", recruiters);
+        stats.put("activeDrives", activeDrives);
+        stats.put("totalUsers", users.size());
+        return ResponseEntity.ok(stats);
     }
 
-    // ── Get All Users ─────────────────────────────────────────────────────────
     @GetMapping("/users")
+    @PreAuthorize("hasAnyRole('ADMIN','TPO')")
     public ResponseEntity<?> getAllUsers() {
-        List<Map<String, Object>> userList = userRepository.findAll().stream().map(u -> Map.<String, Object>of(
-            "id", u.getId(),
-            "name", u.getFullName() != null ? u.getFullName() : "Unknown",
-            "email", u.getEmail(),
-            "role", u.getRole().name(),
-            "status", Boolean.TRUE.equals(u.getIsActive()) ? "Active" : "Inactive"
-        )).collect(Collectors.toList());
-        
+        List<Map<String, Object>> userList = userRepository.findAll().stream().map(u -> {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("id", u.getId());
+            row.put("name", u.getFullName() != null ? u.getFullName() : "Unknown");
+            row.put("email", u.getEmail());
+            row.put("role", u.getRole() != null ? u.getRole().name() : "STUDENT");
+            row.put("isVerified", Boolean.TRUE.equals(u.getIsVerified()));
+            row.put("status", Boolean.TRUE.equals(u.getIsActive()) ? "Active" : "Inactive");
+            return row;
+        }).collect(Collectors.toList());
+
         return ResponseEntity.ok(userList);
     }
 
-    // ── Delete a User ─────────────────────────────────────────────────────────
-    @DeleteMapping("/users/{id}")
-    public ResponseEntity<?> deleteUser(@PathVariable Long id) {
-        if (userRepository.existsById(id)) {
-            userRepository.deleteById(id);
-            return ResponseEntity.ok(Map.of("message", "User deleted successfully"));
-        }
-        return ResponseEntity.badRequest().body(Map.of("message", "User not found"));
+    @PutMapping("/users/{id}/toggle-active")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<?> toggleUserActive(@PathVariable Long id) {
+        User user = userRepository.findById(id)
+                .orElseThrow(() -> new RuntimeException("User not found"));
+        user.setIsActive(!Boolean.TRUE.equals(user.getIsActive()));
+        userRepository.save(user);
+        return ResponseEntity.ok(Map.of(
+                "message", "User status updated",
+                "isActive", user.getIsActive()
+        ));
     }
 
-    // ── Maintenance Mode Endpoints ────────────────────────────────────────────
+    @DeleteMapping("/users/{id}")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<?> deleteUser(@PathVariable Long id) {
+        if (!userRepository.existsById(id)) {
+            throw new RuntimeException("User not found");
+        }
+        userRepository.deleteById(id);
+        return ResponseEntity.ok(Map.of("message", "User deleted successfully"));
+    }
+
     @GetMapping("/maintenance")
     public ResponseEntity<?> getMaintenanceStatus() {
-        return ResponseEntity.ok(Map.<String, Object>of("maintenanceMode", isMaintenanceMode));
+        return ResponseEntity.ok(Map.of("maintenanceMode", isMaintenanceMode));
     }
 
     @PostMapping("/maintenance")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<?> toggleMaintenance(@RequestBody Map<String, Boolean> request) {
-        if (request.containsKey("status")) {
+        if (request.containsKey("status") && request.get("status") != null) {
             isMaintenanceMode = request.get("status");
         }
-        return ResponseEntity.ok(Map.<String, Object>of(
-            "message", "Maintenance mode updated", 
-            "maintenanceMode", isMaintenanceMode
+        return ResponseEntity.ok(Map.of(
+                "message", "Maintenance mode updated",
+                "maintenanceMode", isMaintenanceMode
         ));
     }
 }

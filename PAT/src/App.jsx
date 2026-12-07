@@ -1,6 +1,8 @@
 import { useState, useEffect } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useParams } from "react-router-dom";
 import "./App.css";
+import { ToastProvider } from "./context/ToastContext";
+import { getStoredUser, saveStoredUser } from "./services/api";
 import HomePage from "./pages/HomePage";
 import InfoPage from "./pages/InfoPage";
 import LoginPage from "./pages/LoginPage";
@@ -9,14 +11,12 @@ import StudentDashboard from "./pages/StudentDashboard";
 import CoordinatorDashboard from "./pages/CoordinatorDashboard";
 import TpoDashboard from "./pages/TpoDashboard";
 import AdminDashboard from "./pages/AdminDashboard";
-import HrDashboard from "./pages/HrDashboard"; // ✅ IMPORT HR DASHBOARD
+import HrDashboard from "./pages/HrDashboard";
 
 function normalizeUser(rawUser) {
   if (!rawUser) return null;
-
   const userId = rawUser.userId ?? rawUser.id ?? null;
   const name = rawUser.name ?? rawUser.fullName ?? "";
-
   return {
     ...rawUser,
     id: rawUser.id ?? userId,
@@ -26,70 +26,67 @@ function normalizeUser(rawUser) {
   };
 }
 
-function loadUser() {
-  try { return normalizeUser(JSON.parse(localStorage.getItem("pat_user"))); }
-  catch { return null; }
-}
-function saveUser(user) {
-  const normalizedUser = normalizeUser(user);
-  if (normalizedUser) localStorage.setItem("pat_user", JSON.stringify(normalizedUser));
-  else localStorage.removeItem("pat_user");
-}
-
-function Protected({ user, role, children }) {
+function Protected({ user, allowedRoles, children }) {
   if (!user) return <Navigate to="/login" replace />;
-  if (role && user.role !== role) return <Navigate to="/" replace />;
+  if (allowedRoles && !allowedRoles.includes(user.role)) return <Navigate to="/" replace />;
   return children;
 }
 
-function HomePageWrapper({ onGoToInfo }) {
+function HomePageWrapper({ dark, onToggleTheme }) {
   const navigate = useNavigate();
   return (
     <HomePage
-      onGoToInfo={(key) => { onGoToInfo(key); navigate(`/info/${key}`); }}
+      dark={dark}
+      onToggleTheme={onToggleTheme}
+      onGoToInfo={(key) => navigate(`/info/${key}`)}
       onGoToLogin={(role) => navigate(`/login?role=${role}`)}
+      onGoToSignup={() => navigate("/signup")}
     />
   );
 }
 
-function InfoPageWrapper() {
+function InfoPageWrapper({ dark, onToggleTheme }) {
   const { key } = useParams();
   const navigate = useNavigate();
-  return <InfoPage infoKey={key} onGoHome={() => navigate("/")} />;
+  return <InfoPage infoKey={key} dark={dark} onToggleTheme={onToggleTheme} onGoHome={() => navigate("/")} />;
 }
 
-function LoginPageWrapper({ onLoginSuccess }) {
+function LoginPageWrapper({ onLoginSuccess, dark, onToggleTheme }) {
   const navigate = useNavigate();
   const params = new URLSearchParams(window.location.search);
-  
-  let rawRole = params.get("role") || "Student";
+  const rawRole = params.get("role") || "Student";
   let role = rawRole.charAt(0).toUpperCase() + rawRole.slice(1).toLowerCase();
   if (rawRole.toUpperCase() === "TPO") role = "TPO";
-  if (rawRole.toUpperCase() === "HR") role = "HR"; // ✅ Ensure HR text is formatted
+  if (rawRole.toUpperCase() === "HR") role = "HR";
+  if (rawRole.toUpperCase() === "RECRUITER") role = "RECRUITER";
 
   return (
     <LoginPage
       role={role}
+      dark={dark}
+      onToggleTheme={onToggleTheme}
       onGoHome={() => navigate("/")}
       onGoSignup={() => navigate("/signup")}
       onLoginSuccess={(data) => {
         onLoginSuccess(data);
-        if (data.role === "STUDENT")          navigate("/student");
+        if (data.role === "STUDENT") navigate("/student");
         else if (data.role === "COORDINATOR") navigate("/coordinator");
-        else if (data.role === "TPO")         navigate("/tpo");
-        else if (data.role === "ADMIN")       navigate("/admin"); 
-        else if (data.role === "HR")          navigate("/hr"); // ✅ ROUTE HR TO DASHBOARD
-        else alert("Login successful! Role: " + data.role + "\n(Dashboard coming soon)");
+        else if (data.role === "TPO") navigate("/tpo");
+        else if (data.role === "ADMIN") navigate("/admin");
+        else if (data.role === "HR" || data.role === "RECRUITER") navigate("/hr");
+        else navigate("/");
       }}
     />
   );
 }
 
-function SignupPageWrapper() {
+function SignupPageWrapper({ dark, onToggleTheme }) {
   const navigate = useNavigate();
   return (
-    <SignupPage 
-      onGoHome={() => navigate("/")} 
+    <SignupPage
+      dark={dark}
+      onToggleTheme={onToggleTheme}
+      onGoHome={() => navigate("/")}
       onGoLogin={(registeredRole) => {
         if (registeredRole) navigate(`/login?role=${registeredRole}`);
         else navigate("/login");
@@ -98,56 +95,12 @@ function SignupPageWrapper() {
   );
 }
 
-function StudentWrapper({ user, onLogout }) {
-  const navigate = useNavigate();
-  return (
-    <Protected user={user} role="STUDENT">
-      <StudentDashboard user={user} onLogout={() => { onLogout(); navigate("/"); }} />
-    </Protected>
-  );
-}
-
-function CoordinatorWrapper({ user, onLogout }) {
-  const navigate = useNavigate();
-  return (
-    <Protected user={user} role="COORDINATOR">
-      <CoordinatorDashboard user={user} onLogout={() => { onLogout(); navigate("/"); }} />
-    </Protected>
-  );
-}
-
-function TpoWrapper({ user, onLogout }) {
-  const navigate = useNavigate();
-  return (
-    <Protected user={user} role="TPO">
-      <TpoDashboard user={user} onLogout={() => { onLogout(); navigate("/"); }} />
-    </Protected>
-  );
-}
-
-function AdminWrapper({ user, onLogout }) {
-  const navigate = useNavigate();
-  return (
-    <Protected user={user} role="ADMIN">
-      <AdminDashboard user={user} onLogout={() => { onLogout(); navigate("/"); }} />
-    </Protected>
-  );
-}
-
-// ✅ NEW: HR Wrapper function
-function HrWrapper({ user, onLogout }) {
-  const navigate = useNavigate();
-  return (
-    <Protected user={user} role="HR">
-      <HrDashboard user={user} onLogout={() => { onLogout(); navigate("/"); }} />
-    </Protected>
-  );
-}
-
 export default function App() {
-  const [user, setUser] = useState(loadUser);
-  const [infoKey, setInfoKey] = useState("announcements");
-  const [dark, setDark] = useState(() => localStorage.getItem("pat_theme") === "dark");
+  const [user, setUser] = useState(() => normalizeUser(getStoredUser()));
+  const [dark, setDark] = useState(() => {
+    const saved = localStorage.getItem("pat_theme");
+    return saved ? saved === "dark" : true;
+  });
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
@@ -155,30 +108,69 @@ export default function App() {
   }, [dark]);
 
   function handleLoginSuccess(data) {
-    const normalizedUser = normalizeUser(data);
-    setUser(normalizedUser);
-    saveUser(normalizedUser);
+    const normalized = normalizeUser(data);
+    setUser(normalized);
+    saveStoredUser(normalized);
   }
-  function handleLogout() { setUser(null); saveUser(null); }
+
+  function handleLogout() {
+    setUser(null);
+    saveStoredUser(null);
+  }
+
+  const toggleTheme = () => setDark((d) => !d);
 
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/"            element={<HomePageWrapper onGoToInfo={setInfoKey} />} />
-        <Route path="/info/:key"   element={<InfoPageWrapper />} />
-        <Route path="/login"       element={<LoginPageWrapper onLoginSuccess={handleLoginSuccess} />} />
-        <Route path="/signup"      element={<SignupPageWrapper />} />
-        <Route path="/student"     element={<StudentWrapper     user={user} onLogout={handleLogout} />} />
-        <Route path="/coordinator" element={<CoordinatorWrapper user={user} onLogout={handleLogout} />} />
-        <Route path="/tpo"         element={<TpoWrapper         user={user} onLogout={handleLogout} />} />
-        <Route path="/admin"       element={<AdminWrapper       user={user} onLogout={handleLogout} />} />
-        <Route path="/hr"          element={<HrWrapper          user={user} onLogout={handleLogout} />} /> {/* ✅ ADDED HR ROUTE */}
-        <Route path="*"            element={<Navigate to="/" replace />} />
-      </Routes>
-
-      <button className="theme-toggle" onClick={() => setDark(d => !d)} title="Toggle theme">
-        {dark ? "☀️" : "🌙"}
-      </button>
-    </BrowserRouter>
+    <ToastProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<HomePageWrapper dark={dark} onToggleTheme={toggleTheme} />} />
+          <Route path="/info/:key" element={<InfoPageWrapper dark={dark} onToggleTheme={toggleTheme} />} />
+          <Route path="/login" element={<LoginPageWrapper onLoginSuccess={handleLoginSuccess} dark={dark} onToggleTheme={toggleTheme} />} />
+          <Route path="/signup" element={<SignupPageWrapper dark={dark} onToggleTheme={toggleTheme} />} />
+          <Route
+            path="/student"
+            element={
+              <Protected user={user} allowedRoles={["STUDENT"]}>
+                <StudentDashboard user={user} onLogout={handleLogout} dark={dark} onToggleTheme={toggleTheme} />
+              </Protected>
+            }
+          />
+          <Route
+            path="/coordinator"
+            element={
+              <Protected user={user} allowedRoles={["COORDINATOR"]}>
+                <CoordinatorDashboard user={user} onLogout={handleLogout} dark={dark} onToggleTheme={toggleTheme} />
+              </Protected>
+            }
+          />
+          <Route
+            path="/tpo"
+            element={
+              <Protected user={user} allowedRoles={["TPO", "ADMIN"]}>
+                <TpoDashboard user={user} onLogout={handleLogout} dark={dark} onToggleTheme={toggleTheme} />
+              </Protected>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <Protected user={user} allowedRoles={["ADMIN"]}>
+                <AdminDashboard user={user} onLogout={handleLogout} dark={dark} onToggleTheme={toggleTheme} />
+              </Protected>
+            }
+          />
+          <Route
+            path="/hr"
+            element={
+              <Protected user={user} allowedRoles={["HR", "RECRUITER"]}>
+                <HrDashboard user={user} onLogout={handleLogout} dark={dark} onToggleTheme={toggleTheme} />
+              </Protected>
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </ToastProvider>
   );
 }

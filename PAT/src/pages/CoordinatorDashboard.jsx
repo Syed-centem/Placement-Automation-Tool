@@ -1,179 +1,230 @@
 import { useState, useEffect } from "react";
+import { LayoutDashboard, Users, Megaphone, Building2, Calendar, Handshake, Globe, Eye, Trash2, X } from "lucide-react";
+import DashboardShell from "../components/DashboardShell";
+import { EmptyState } from "../components/Skeletons";
+import { apiJson } from "../services/api";
+import { useToast } from "../context/ToastContext";
 
-const inputMap = {
-  announcements: { titleId:'ann-title', bodyId:'ann-body', label:'Announcement' },
-  companies:     { titleId:'comp-title', bodyId:'comp-body', label:'Company' },
-  drives:        { titleId:'drive-title', bodyId:'drive-body', label:'Drive' },
-  partnerships:  { titleId:'part-title', bodyId:'part-body', label:'Partnership' },
-  global:        { titleId:'global-title', bodyId:'global-body', label:'Entry' },
+const CONTENT_META = {
+  announcements: { label: "Announcement", title: "Announcements & Circulars" },
+  companies: { label: "Company", title: "About Recruiting Companies" },
+  drives: { label: "Drive Schedule", title: "Drive Schedules" },
+  partnerships: { label: "Partnership", title: "Industry Partnerships" },
+  global: { label: "Global Entry", title: "Global Footprints" },
 };
 
 function ContentSection({ type, coordUserId }) {
+  const toast = useToast();
   const [items, setItems] = useState([]);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const m = inputMap[type];
+  const meta = CONTENT_META[type];
 
-  useEffect(() => {
-    fetch(`http://localhost:8080/api/content/${type}`)
-      .then(r => r.json())
-      .then(data => setItems(Array.isArray(data) ? data.map(i => ({ id:i.id, title:i.title, body:i.body })) : []))
-      .catch(() => {});
-  }, [type]);
-
-  async function addItem() {
-    if (!title.trim()) return;
+  async function loadItems() {
     try {
-      const res = await fetch("http://localhost:8080/api/content", {
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({ type, title, body, coordinatorUserId: coordUserId || "0" })
-      });
-      const data = await res.json();
-      setItems(prev => [...prev, { id: data.id, title, body }]);
-      setTitle(""); setBody("");
-    } catch { alert("Cannot connect to server."); }
+      const data = await apiJson(`/api/content/${type}`);
+      setItems(Array.isArray(data) ? data : []);
+    } catch {
+      /* ignore */
+    }
   }
 
-  async function removeItem(id, idx) {
-    if (id) await fetch(`http://localhost:8080/api/content/${id}`, { method:"DELETE" }).catch(()=>{});
-    setItems(prev => prev.filter((_,i) => i !== idx));
+  useEffect(() => {
+    let active = true;
+    apiJson(`/api/content/${type}`)
+      .then((data) => { if (active) setItems(Array.isArray(data) ? data : []); })
+      .catch(() => { /* ignore */ });
+    return () => { active = false; };
+  }, [type]);
+
+  async function addItem(e) {
+    e.preventDefault();
+    if (!title.trim()) return;
+    try {
+      await apiJson("/api/content", {
+        method: "POST",
+        body: JSON.stringify({ type, title, body, coordinatorUserId: String(coordUserId || "0") }),
+      });
+      toast.success(`${meta.label} published!`);
+      setTitle("");
+      setBody("");
+      loadItems();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  }
+
+  async function removeItem(id) {
+    try {
+      await apiJson(`/api/content/${id}`, { method: "DELETE" });
+      toast.info(`${meta.label} deleted.`);
+      loadItems();
+    } catch (err) {
+      toast.error(err.message);
+    }
   }
 
   return (
-    <div>
-      <div className="add-content-form">
-        <h4>Add {m.label}</h4>
-        <input type="text" value={title} onChange={e=>setTitle(e.target.value)} placeholder={`${m.label} title`} />
-        <textarea value={body} onChange={e=>setBody(e.target.value)} placeholder={`${m.label} details...`}></textarea>
-        <button onClick={addItem}>Post {m.label}</button>
-      </div>
-      {items.length === 0
-        ? <div className="empty-state"><div className="e-icon">📭</div><p>No items added yet.</p></div>
-        : items.map((item, i) => (
-          <div className="content-item" key={item.id || i}>
-            <div className="ci-text"><h4>{item.title}</h4><p>{item.body||''}</p></div>
-            <div className="ci-actions">
-              <button className="action-btn btn-delete" onClick={() => removeItem(item.id, i)}>Remove</button>
+    <div className="stack-lg">
+      <form className="panel-card stack-md" onSubmit={addItem}>
+        <h3>Publish {meta.label}</h3>
+        <div className="field-group"><label>Title</label><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} required /></div>
+        <div className="field-group"><label>Details</label><textarea className="textarea" value={body} onChange={(e) => setBody(e.target.value)} /></div>
+        <button className="btn-primary" type="submit">Publish {meta.label}</button>
+      </form>
+
+      {items.length === 0 ? (
+        <EmptyState icon="📭" title={`No ${meta.title} yet`} description="Published entries appear immediately on the public portal." />
+      ) : (
+        <div className="stack-md">
+          {items.map((item) => (
+            <div key={item.id} className="panel-card" style={{ marginBottom: 0 }}>
+              <div className="toolbar-row">
+                <div>
+                  <h4>{item.title}</h4>
+                  <p className="muted-text">{item.body}</p>
+                </div>
+                <button className="btn-danger" onClick={() => removeItem(item.id)}><Trash2 size={14} /></button>
+              </div>
             </div>
-          </div>
-        ))
-      }
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-export default function CoordinatorDashboard({ user, onLogout }) {
-  const [tab, setTab] = useState("c-overview");
+export default function CoordinatorDashboard({ user, onLogout, dark, onToggleTheme }) {
+  const toast = useToast();
+  const [tab, setTab] = useState("overview");
   const [students, setStudents] = useState([]);
-
-  useEffect(() => { loadStudents(); }, []);
+  const [inspectProfile, setInspectProfile] = useState(null);
 
   async function loadStudents() {
     try {
-      const res = await fetch("http://localhost:8080/api/auth/students");
-      const data = await res.json();
+      const data = await apiJson("/api/auth/students");
       setStudents(Array.isArray(data) ? data : []);
-    } catch {}
+    } catch {
+      /* ignore */
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    apiJson("/api/auth/students")
+      .then((data) => { if (active) setStudents(Array.isArray(data) ? data : []); })
+      .catch(() => { /* ignore */ });
+    return () => { active = false; };
+  }, []);
+
+  async function viewProfile(s) {
+    try {
+      const d = await apiJson(`/api/student/profile/${s.id}`);
+      if (!d.userId) {
+        toast.info(`${s.name} has not completed their profile yet.`);
+        return;
+      }
+      setInspectProfile({ ...d, name: s.name, email: s.email });
+    } catch (err) {
+      toast.error(err.message);
+    }
   }
 
   async function deleteStudent(id) {
-    if (!confirm("Are you sure you want to delete this student?")) return;
+    if (!window.confirm("Remove this student account?")) return;
     try {
-      const res = await fetch(`http://localhost:8080/api/auth/students/${id}`, { method:"DELETE" });
-      if (res.ok) loadStudents();
-      else alert("Failed to delete student.");
-    } catch { alert("Cannot connect to server."); }
+      await apiJson(`/api/auth/students/${id}`, { method: "DELETE" });
+      toast.info("Student removed.");
+      loadStudents();
+    } catch (err) {
+      toast.error(err.message);
+    }
   }
 
-  async function viewProfile(userId) {
-    try {
-      const res = await fetch(`http://localhost:8080/api/student/profile/${userId}`);
-      const d = await res.json();
-      if (!d.userId) { alert("This student has not filled their profile yet."); return; }
-      alert(`Student Profile:\n\nPhone: ${d.phone||'-'}\nLinkedIn: ${d.linkedin||'-'}\nAddress: ${d.address||'-'}\nGrad Year: ${d.gradYear||'-'}\nCGPA: ${d.cgpa||'-'}\nDepartment: ${d.department||'-'}\nCollege: ${d.college||'-'}\n10th: ${d.score10||'-'} (${d.year10||'-'})\n12th: ${d.score12||'-'} (${d.year12||'-'})\nDegree: ${d.degreeName||'-'} - ${d.specialization||'-'}\nSoft Skills: ${d.softSkills||'-'}\nTech Skills: ${d.techSkills||'-'}`);
-    } catch { alert("Cannot connect to server."); }
-  }
-
-  const tabs = [
-    ['c-overview','🏠','Overview'],['c-students','👥','Students'],
-    ['c-announcements','📢','Announcements'],['c-companies','🏢','About Companies'],
-    ['c-drives','📅','Drive Schedules'],['c-partnerships','🤝','Partnerships'],['c-global','🌍','Global Footprints']
+  const navItems = [
+    { id: "overview", label: "Overview", icon: <LayoutDashboard size={16} /> },
+    { id: "students", label: "Students", icon: <Users size={16} />, badge: students.length },
+    { id: "announcements", label: "Announcements", icon: <Megaphone size={16} /> },
+    { id: "companies", label: "Companies", icon: <Building2 size={16} /> },
+    { id: "drives", label: "Drive Schedules", icon: <Calendar size={16} /> },
+    { id: "partnerships", label: "Partnerships", icon: <Handshake size={16} /> },
+    { id: "global", label: "Global Footprints", icon: <Globe size={16} /> },
   ];
 
   return (
-    <div className="dash-layout">
-      <div className="dash-sidebar">
-        <div className="s-logo">Placement<span>Portal</span></div>
-        <div className="s-user">
-          <div className="s-avatar">{(user.name||'C')[0].toUpperCase()}</div>
-          <div className="s-name">{user.name}</div>
-          <div className="s-role">Coordinator</div>
+    <DashboardShell
+      user={user}
+      roleLabel="Coordinator"
+      accentColor="#0ea5e9"
+      navItems={navItems}
+      activeTab={tab}
+      onTabChange={setTab}
+      onLogout={onLogout}
+      dark={dark}
+      onToggleTheme={onToggleTheme}
+    >
+      {tab === "overview" && (
+        <div>
+          <div className="page-head"><div><h1>Coordinator Dashboard</h1><p>Manage student directory and public campus portal content.</p></div></div>
+          <div className="stat-grid">
+            <div className="stat-card"><div className="stat-card-top"><span className="stat-title">Registered Students</span></div><div className="stat-value tabular-nums">{students.length}</div></div>
+            <div className="stat-card"><div className="stat-card-top"><span className="stat-title">Verified Profiles</span></div><div className="stat-value tabular-nums">{students.filter((s) => s.verificationStatus === "VERIFIED").length}</div></div>
+            <div className="stat-card"><div className="stat-card-top"><span className="stat-title">Placed Students</span></div><div className="stat-value tabular-nums">{students.filter((s) => s.placedCompany).length}</div></div>
+          </div>
         </div>
-        <div className="dash-nav">
-          {tabs.map(([id,icon,label]) => (
-            <a key={id} className={tab===id?'active':''} onClick={() => setTab(id)}><span className="nav-icon">{icon}</span> {label}</a>
-          ))}
-        </div>
-        <div className="dash-logout"><button onClick={onLogout}>← Logout</button></div>
-      </div>
+      )}
 
-      <div className="dash-main">
-        {tab === 'c-overview' && (
-          <div>
-            <div className="dash-topbar"><div><h1>Coordinator Dashboard</h1><p>Manage students and homepage content</p></div></div>
-            <div className="stat-cards">
-              <div className="stat-card"><div className="stat-val">{students.length}</div><div className="stat-label">Total Students</div></div>
-              <div className="stat-card"><div className="stat-val">{students.filter(s => !s.isVerified).length}</div><div className="stat-label">Pending Verifications</div></div>
-              <div className="stat-card"><div className="stat-val">{students.filter(s => s.isVerified).length}</div><div className="stat-label">Verified Students</div></div>
+      {tab === "students" && (
+        <div className="panel-card">
+          <div className="panel-card-header"><h3>Student Directory ({students.length})</h3></div>
+          <div className="table-wrap">
+            <table className="data-table">
+              <thead><tr><th>Name</th><th>Branch / CGPA</th><th>Docs</th><th>Placement</th><th>Actions</th></tr></thead>
+              <tbody>
+                {students.map((s) => (
+                  <tr key={s.id}>
+                    <td><strong>{s.name}</strong><div className="muted-text">{s.email}</div></td>
+                    <td>{s.department || "-"} • {s.cgpa || "-"}</td>
+                    <td><span className={`pill ${s.verificationStatus === "VERIFIED" ? "pill-emerald" : "pill-amber"}`}>{s.verificationStatus || "PENDING"}</span></td>
+                    <td>{s.placedCompany ? `${s.placedCompany} (${s.placedCtc} LPA)` : "Unplaced"}</td>
+                    <td>
+                      <div className="head-actions">
+                        <button className="btn-secondary" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => viewProfile(s)}><Eye size={13} /> Inspect</button>
+                        <button className="btn-danger" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => deleteStudent(s.id)}><Trash2 size={13} /></button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {["announcements", "companies", "drives", "partnerships", "global"].includes(tab) && (
+        <ContentSection type={tab} coordUserId={user?.userId} />
+      )}
+
+      {inspectProfile && (
+        <div className="cmd-backdrop" onClick={() => setInspectProfile(null)}>
+          <div className="cmd-modal" style={{ padding: 24 }} onClick={(e) => e.stopPropagation()}>
+            <div className="toolbar-row" style={{ marginBottom: 14 }}>
+              <h2>{inspectProfile.name}</h2>
+              <button className="icon-btn" onClick={() => setInspectProfile(null)}><X size={16} /></button>
             </div>
-            <div className="profile-card">
-              <h3>Quick Actions</h3>
-              <div style={{display:'flex',gap:12,flexWrap:'wrap',marginTop:8}}>
-                <button className="action-btn btn-view" style={{padding:'10px 20px',fontSize:14}} onClick={()=>setTab('c-students')}>View All Students</button>
-                <button className="action-btn btn-verify" style={{padding:'10px 20px',fontSize:14}} onClick={()=>setTab('c-announcements')}>Post Announcement</button>
-              </div>
+            <div className="form-grid">
+              <div><strong>Email:</strong> {inspectProfile.email}</div>
+              <div><strong>Phone:</strong> {inspectProfile.phone || "-"}</div>
+              <div><strong>Branch:</strong> {inspectProfile.department || "-"}</div>
+              <div><strong>CGPA:</strong> {inspectProfile.cgpa || "-"}</div>
+              <div><strong>10th / 12th:</strong> {inspectProfile.score10 || "-"}% / {inspectProfile.score12 || "-"}%</div>
+              <div><strong>Grad Year:</strong> {inspectProfile.gradYear || "-"}</div>
+              <div style={{ gridColumn: "1/-1" }}><strong>Tech Skills:</strong> {inspectProfile.techSkills || "-"}</div>
+              <div style={{ gridColumn: "1/-1" }}><strong>Soft Skills:</strong> {inspectProfile.softSkills || "-"}</div>
             </div>
           </div>
-        )}
-
-        {tab === 'c-students' && (
-          <div>
-            <div className="dash-topbar"><div><h1>Students</h1><p>All registered students</p></div></div>
-            <div className="profile-card" style={{padding:0,overflow:'hidden'}}>
-              <table className="coord-table">
-                <thead><tr><th>#</th><th>Name</th><th>Email</th><th>Status</th><th>Actions</th></tr></thead>
-                <tbody>
-                  {students.length === 0
-                    ? <tr><td colSpan={5} style={{textAlign:'center',color:'#bbb',padding:40}}>No students registered yet.</td></tr>
-                    : students.map((s,i) => (
-                      <tr key={s.id}>
-                        <td>{i+1}</td>
-                        <td>{s.name||'-'}</td>
-                        <td>{s.email}</td>
-                        <td>
-                          <span className={`badge ${s.isVerified ? 'badge-active' : 'badge-pending'}`}>
-                            {s.isVerified ? 'Verified' : 'Pending'}
-                          </span>
-                        </td>
-                        <td>
-                          <button className="action-btn btn-view" onClick={()=>viewProfile(s.id)}>View Profile</button>
-                          <button className="action-btn btn-delete" onClick={()=>deleteStudent(s.id)}>Delete</button>
-                        </td>
-                      </tr>
-                    ))
-                  }
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-
-        {tab === 'c-announcements' && <div><div className="dash-topbar"><div><h1>Announcements</h1></div></div><ContentSection type="announcements" coordUserId={user.userId} /></div>}
-        {tab === 'c-companies' && <div><div className="dash-topbar"><div><h1>About Companies</h1></div></div><ContentSection type="companies" coordUserId={user.userId} /></div>}
-        {tab === 'c-drives' && <div><div className="dash-topbar"><div><h1>Drive Schedules</h1></div></div><ContentSection type="drives" coordUserId={user.userId} /></div>}
-        {tab === 'c-partnerships' && <div><div className="dash-topbar"><div><h1>Partnerships</h1></div></div><ContentSection type="partnerships" coordUserId={user.userId} /></div>}
-        {tab === 'c-global' && <div><div className="dash-topbar"><div><h1>Global Footprints</h1></div></div><ContentSection type="global" coordUserId={user.userId} /></div>}
-      </div>
-    </div>
+        </div>
+      )}
+    </DashboardShell>
   );
 }

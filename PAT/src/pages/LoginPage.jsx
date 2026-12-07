@@ -1,300 +1,217 @@
 import { useState } from "react";
+import { Sun, Moon, ArrowLeft, ShieldCheck } from "lucide-react";
+import { apiJson } from "../services/api";
+import { useToast } from "../context/ToastContext";
 
-export default function LoginPage({ role, onGoHome, onGoSignup, onLoginSuccess }) {
+const DEMO_ACCOUNTS = [
+  { label: "Student Demo", email: "student@pat.edu", pass: "Student@123", role: "STUDENT" },
+  { label: "TPO Admin Demo", email: "tpo@pat.edu", pass: "Tpo@123", role: "TPO" },
+  { label: "HR / Recruiter Demo", email: "hr@pat.edu", pass: "Hr@123", role: "HR" },
+  { label: "System Admin Demo", email: "admin@pat.edu", pass: "Admin@123", role: "ADMIN" },
+];
+
+export default function LoginPage({ role, onGoHome, onGoSignup, onLoginSuccess, dark, onToggleTheme }) {
+  const toast = useToast();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [notVerified, setNotVerified] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   const [showForgot, setShowForgot] = useState(false);
   const [forgotStep, setForgotStep] = useState(1);
-
   const [forgotEmail, setForgotEmail] = useState("");
   const [forgotOtp, setForgotOtp] = useState("");
   const [forgotPassword, setForgotPassword] = useState("");
 
-  const [forgotError, setForgotError] = useState("");
-  const [forgotSuccess, setForgotSuccess] = useState("");
-
-  // ── Login ────────────────────────────────────────────────────────────────
-  async function handleLogin() {
+  async function performLogin(loginEmail, loginPassword, expectedRole) {
     setError("");
-    setNotVerified(false);
-
-    // ✅ NEW: 1. CHECK MAINTENANCE MODE FIRST!
+    setLoading(true);
     try {
-      const maintRes = await fetch("/api/admin/maintenance");
-      if (maintRes.ok) {
-        const maintData = await maintRes.json();
-        // If Maintenance is ON and the person logging in is NOT an Admin... Block them!
-        if (maintData.maintenanceMode === true && role.toUpperCase() !== "ADMIN") {
-          setError("⚠️ System is currently under maintenance. Only Admins can log in right now. Please try again later.");
-          return; // Stop the login completely
-        }
+      const maint = await apiJson("/api/admin/maintenance").catch(() => ({ maintenanceMode: false }));
+      if (maint.maintenanceMode && (expectedRole || role).toUpperCase() !== "ADMIN") {
+        setError("System is under maintenance. Only System Admins can sign in right now.");
+        return;
       }
+
+      const data = await apiJson("/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+      });
+
+      toast.success(`Signed in as ${data.fullName} (${data.role})`);
+      onLoginSuccess(data);
     } catch (err) {
-      console.log("Could not fetch maintenance status.");
-    }
-
-    // 2. PROCEED WITH NORMAL LOGIN
-    try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password })
-      });
-
-      const data = await res.json();
-
-      if (res.ok) {
-        // STRICT ROLE CHECK
-        if (data.role && data.role.toUpperCase() !== role.toUpperCase()) {
-          setError("Email is not registered.");
-          return;
-        }
-
-        onLoginSuccess(data);
-      } else {
-        const msg = data.message || "Invalid email or password.";
-        setError(msg);
-
-        if (msg.toLowerCase().includes("not verified")) {
-          setNotVerified(true);
-        }
-      }
-    } catch {
-      setError("Cannot connect to server. Ensure backend is running.");
+      setError(err.message || "Invalid email or password.");
+    } finally {
+      setLoading(false);
     }
   }
 
-  // ── Step 1: Send OTP ─────────────────────────────────────────────────────
   async function handleSendOtp() {
-    setForgotError("");
-    setForgotSuccess("");
-
+    setError("");
     try {
-      const res = await fetch("/api/auth/forgot-password", {
+      await apiJson("/api/auth/forgot-password", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: forgotEmail })
+        body: JSON.stringify({ email: forgotEmail }),
       });
-
-      const data = await res.json();
-
-      if (res.ok) {
-        setForgotSuccess("OTP sent to your email");
-        setForgotStep(2); 
-      } else {
-        setForgotError(data.message || "Failed to send OTP");
-      }
-    } catch {
-      setForgotError("Cannot connect to server.");
+      toast.success("OTP sent to your email (check server console if SMTP is unconfigured).");
+      setForgotStep(2);
+    } catch (err) {
+      setError(err.message);
     }
   }
 
-  // ── Step 2: Reset Password using OTP ─────────────────────────────────────
   async function handleResetPassword() {
-    setForgotError("");
-    setForgotSuccess("");
-
-    if (!forgotOtp || !forgotPassword) {
-      setForgotError("Please enter OTP and new password.");
-      return;
-    }
-
+    setError("");
     try {
-      const res = await fetch("/api/auth/reset-password", {
+      await apiJson("/api/auth/reset-password", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: forgotEmail,
-          otp: forgotOtp,
-          newPassword: forgotPassword
-        })
+        body: JSON.stringify({ email: forgotEmail, otp: forgotOtp, newPassword: forgotPassword }),
       });
-
-      const data = await res.json();
-
-      if (res.ok) {
-        setForgotSuccess("Password reset successful!");
-
-        setTimeout(() => {
-          setShowForgot(false);
-          setForgotStep(1);
-          setForgotEmail("");
-          setForgotOtp("");
-          setForgotPassword("");
-          setForgotError("");
-          setForgotSuccess("");
-        }, 2500);
-      } else {
-        setForgotError(data.message || "Reset failed");
-      }
-    } catch {
-      setForgotError("Cannot connect to server.");
+      toast.success("Password reset successful! You can now sign in.");
+      setShowForgot(false);
+      setForgotStep(1);
+    } catch (err) {
+      setError(err.message);
     }
   }
 
-  // ── Forgot Password UI ───────────────────────────────────────────────────
-  if (showForgot) {
-    return (
-      <div className="login-page">
-        <div className="login-left">
-          <div className="portal-name">Placement Automation Tool</div>
-          <div className="portal-sub">{role} Portal</div>
-
-          <h2>{forgotStep === 1 ? "Forgot Password" : "Reset Password"}</h2>
-
-          <p className="subtitle">
-            {forgotStep === 1
-              ? "Enter your email to receive OTP"
-              : "Enter OTP and new password"}
-          </p>
-
-          {forgotStep === 1 ? (
-            <>
-              <div className="field">
-                <label>Email</label>
-                <input
-                  type="text"
-                  value={forgotEmail}
-                  onChange={e => setForgotEmail(e.target.value)}
-                  placeholder="name@example.com"
-                />
-              </div>
-
-              <button className="submit-btn" onClick={handleSendOtp}>
-                Send OTP
-              </button>
-            </>
-          ) : (
-            <>
-              <div className="field">
-                <label>OTP</label>
-                <input
-                  type="text"
-                  value={forgotOtp}
-                  onChange={e => setForgotOtp(e.target.value)}
-                  placeholder="Enter OTP"
-                />
-              </div>
-
-              <div className="field">
-                <label>New Password</label>
-                <input
-                  type="password"
-                  value={forgotPassword}
-                  onChange={e => setForgotPassword(e.target.value)}
-                  placeholder="Enter new password"
-                />
-              </div>
-
-              <button className="submit-btn" onClick={handleResetPassword}>
-                Reset Password
-              </button>
-            </>
-          )}
-
-          {forgotError && <div style={{ color: "red" }}>{forgotError}</div>}
-          {forgotSuccess && <div style={{ color: "green" }}>{forgotSuccess}</div>}
-
-          <div className="bottom-links">
-            <a onClick={() => setShowForgot(false)}>Back to login</a>
-          </div>
-        </div>
-
-        <div className="login-right">
-          <img
-            src="https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=900&q=80"
-            alt="Campus"
-          />
-        </div>
-      </div>
-    );
-  }
-
-  // ── Login UI ─────────────────────────────────────────────────────────────
   return (
-    <div className="login-page">
-      
-      {/* LEFT PANEL */}
-      <div className="login-left">
-        <div className="portal-name">Placement Automation Tool</div>
-        <div className="portal-sub">{role} Portal</div>
-
-        <h2>Welcome back</h2>
-        <p className="subtitle">Enter your credentials to access your account</p>
-
-        <div className="field">
-          <label>Email</label>
-          <input
-            type="text"
-            value={email}
-            onChange={e => setEmail(e.target.value)}
-            placeholder="name@example.com"
-          />
-        </div>
-
-        <div className="field">
-          <div className="field-row">
-            <label>Password</label>
-            <a className="forgot" onClick={() => setShowForgot(true)}>
-              Forgot password?
-            </a>
-          </div>
-
-          <input
-            type="password"
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-            placeholder="Enter your password"
-          />
-        </div>
-
-        {error && (
-          <div style={{ color: "red", fontSize: 13, marginBottom: 8, marginTop: 4 }}>
-            {error}
-            {notVerified && (
-              <div style={{ marginTop: 6 }}>
-                <a onClick={onGoSignup} style={{ color: '#c33764', fontWeight: 'bold', cursor: 'pointer' }}>
-                  Click here to verify your email →
-                </a>
-              </div>
-            )}
-          </div>
-        )}
-
-        <button className="submit-btn" onClick={handleLogin}>
-          Sign in as {role}
-        </button>
-
-        <div className="bottom-links">
-          <span>
-            Don't have an account?{" "}
-            <a onClick={onGoSignup}>Sign up</a>
-          </span>
-          <button className="back-btn" onClick={onGoHome}>
-            Go to home page
+    <div className="auth-split">
+      <div className="auth-pane">
+        <div className="toolbar-row" style={{ marginBottom: 28 }}>
+          <button className="btn-secondary" onClick={onGoHome}>
+            <ArrowLeft size={14} /> Home
+          </button>
+          <button className="icon-btn" onClick={onToggleTheme} title="Toggle Theme">
+            {dark ? <Sun size={16} /> : <Moon size={16} />}
           </button>
         </div>
+
+        <div style={{ marginBottom: 22 }}>
+          <span className="pill pill-indigo">{role} Portal</span>
+          <h1 style={{ fontSize: 28, fontWeight: 800, marginTop: 10, letterSpacing: "-0.02em" }}>
+            {showForgot ? "Reset Password" : "Welcome back"}
+          </h1>
+          <p className="muted-text">
+            {showForgot
+              ? "Verify your email OTP to set a new password."
+              : "Sign in to access your PAT Career OS workspace."}
+          </p>
+        </div>
+
+        {showForgot ? (
+          <div className="stack-md">
+            {forgotStep === 1 ? (
+              <>
+                <div className="field-group">
+                  <label>Registered Email</label>
+                  <input className="input" type="email" value={forgotEmail} onChange={(e) => setForgotEmail(e.target.value)} placeholder="student@pat.edu" />
+                </div>
+                {error && <div className="pill pill-danger">{error}</div>}
+                <button className="btn-primary" onClick={handleSendOtp}>Send Reset OTP</button>
+              </>
+            ) : (
+              <>
+                <div className="field-group">
+                  <label>6-Digit OTP</label>
+                  <input className="input" type="text" value={forgotOtp} onChange={(e) => setForgotOtp(e.target.value)} placeholder="123456" />
+                </div>
+                <div className="field-group">
+                  <label>New Password</label>
+                  <input className="input" type="password" value={forgotPassword} onChange={(e) => setForgotPassword(e.target.value)} placeholder="Minimum 6 characters" />
+                </div>
+                {error && <div className="pill pill-danger">{error}</div>}
+                <button className="btn-primary" onClick={handleResetPassword}>Confirm Password Reset</button>
+              </>
+            )}
+            <button className="text-btn" onClick={() => { setShowForgot(false); setError(""); }}>← Back to Sign In</button>
+          </div>
+        ) : (
+          <form
+            className="stack-md"
+            onSubmit={(e) => {
+              e.preventDefault();
+              performLogin(email, password);
+            }}
+          >
+            <div className="field-group">
+              <label>Email Address</label>
+              <input
+                className="input"
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="name@pat.edu"
+              />
+            </div>
+
+            <div className="field-group">
+              <div className="toolbar-row">
+                <label>Password</label>
+                <button type="button" className="text-btn" onClick={() => { setShowForgot(true); setError(""); }}>
+                  Forgot password?
+                </button>
+              </div>
+              <input
+                className="input"
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter your password"
+              />
+            </div>
+
+            {error && <div className="pill pill-danger" style={{ padding: "8px 12px", borderRadius: 8 }}>{error}</div>}
+
+            <button className="btn-primary" type="submit" disabled={loading} style={{ width: "100%", padding: "11px 16px" }}>
+              {loading ? "Signing in..." : `Sign In`}
+            </button>
+
+            <div style={{ textAlign: "center", fontSize: 13 }} className="muted-text">
+              New to PAT Career OS? <a onClick={onGoSignup}>Create an account</a>
+            </div>
+
+            <div style={{ borderTop: "1px solid var(--border)", paddingTop: 16, marginTop: 6 }}>
+              <div className="muted-text" style={{ fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
+                ⚡ Quick One-Click Demo Accounts
+              </div>
+              <div className="demo-grid">
+                {DEMO_ACCOUNTS.map((d) => (
+                  <button
+                    key={d.email}
+                    type="button"
+                    className="demo-chip"
+                    onClick={() => {
+                      setEmail(d.email);
+                      setPassword(d.pass);
+                      performLogin(d.email, d.pass, d.role);
+                    }}
+                  >
+                    <div>{d.label}</div>
+                    <div style={{ fontSize: 11, opacity: 0.75 }}>{d.email}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </form>
+        )}
       </div>
 
-      {/* RIGHT PANEL */}
-      <div className="login-right">
-        <img
-          src="https://images.unsplash.com/photo-1541339907198-e08756dedf3f?w=900&q=80"
-          alt="Campus"
-        />
-        <div className="overlay"></div>
-        <div className="overlay-text">
-          <h2>Your career journey starts here.</h2>
+      <div className="auth-visual">
+        <div className="auth-visual-card">
+          <div className="hero-badge" style={{ marginBottom: 14 }}>
+            <ShieldCheck size={14} /> Stateless JWT + 3-Tier RBAC Security
+          </div>
+          <h2>Smart Campus Placements, Engineered for Speed.</h2>
           <p>
-            Manage placements, connect with companies, and track your progress —
-            all in one platform.
+            Automated eligibility filtering, live round-by-round Kanban tracking, PDFBox ATS resume scoring,
+            and conflict-free interview booking in one unified SaaS workspace.
           </p>
         </div>
       </div>
-
     </div>
   );
 }

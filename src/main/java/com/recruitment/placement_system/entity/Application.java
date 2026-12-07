@@ -1,6 +1,10 @@
 package com.recruitment.placement_system.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.UpdateTimestamp;
+
+import java.time.LocalDateTime;
 
 @Entity
 public class Application {
@@ -10,9 +14,23 @@ public class Application {
     private int applicationId;
 
     private int studentId;
-    private Long driveId;  // Changed to Long to match PatDrive.id
+    private Long driveId;
     private String stage;
     private String status;
+
+    // Kanban Stage: APPLIED, SHORTLISTED, TEST, TECH_1, TECH_2, HR, OFFER, REJECTED
+    private String kanbanStage = "APPLIED";
+    private Integer atsScore;
+
+    @Column(length = 1000)
+    private String notes;
+
+    @CreationTimestamp
+    @Column(updatable = false)
+    private LocalDateTime appliedAt;
+
+    @UpdateTimestamp
+    private LocalDateTime updatedAt;
 
     public Application() {}
 
@@ -30,4 +48,19 @@ public class Application {
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+
+    public String getKanbanStage() { return kanbanStage; }
+    public void setKanbanStage(String kanbanStage) { this.kanbanStage = kanbanStage; }
+
+    public Integer getAtsScore() { return atsScore; }
+    public void setAtsScore(Integer atsScore) { this.atsScore = atsScore; }
+
+    public String getNotes() { return notes; }
+    public void setNotes(String notes) { this.notes = notes; }
+
+    public LocalDateTime getAppliedAt() { return appliedAt; }
+    public void setAppliedAt(LocalDateTime appliedAt) { this.appliedAt = appliedAt; }
+
+    public LocalDateTime getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(LocalDateTime updatedAt) { this.updatedAt = updatedAt; }
 }

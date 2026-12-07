@@ -6,12 +6,12 @@ export default defineConfig({
   server: {
     port: 5173,
     strictPort: true,
-    // ✅ Proxy all /api calls to Spring Boot — fixes CORS
     proxy: {
-      '/api': {
-        target: 'http://localhost:8080',
-        changeOrigin: true,
-      }
+      '/api': { target: 'http://localhost:8080', changeOrigin: true },
+      '/applications': { target: 'http://localhost:8080', changeOrigin: true },
+      '/drives': { target: 'http://localhost:8080', changeOrigin: true },
+      '/students': { target: 'http://localhost:8080', changeOrigin: true },
+      '/uploads': { target: 'http://localhost:8080', changeOrigin: true },
     }
   }
 })

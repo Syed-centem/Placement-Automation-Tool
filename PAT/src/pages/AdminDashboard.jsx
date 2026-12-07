@@ -1,232 +1,214 @@
 import { useState, useEffect } from "react";
+import { useNavigate } from "react-router-dom";
+import { LayoutDashboard, Users, Settings, ShieldAlert, CheckCircle2, Trash2, ArrowUpRight } from "lucide-react";
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip } from "recharts";
+import DashboardShell from "../components/DashboardShell";
+import { StatSkeleton } from "../components/Skeletons";
+import { apiJson } from "../services/api";
+import { useToast } from "../context/ToastContext";
 
-export default function AdminDashboard({ user, onLogout }) {
+export default function AdminDashboard({ user, onLogout, dark, onToggleTheme }) {
+  const toast = useToast();
+  const navigate = useNavigate();
   const [tab, setTab] = useState("overview");
-  const [stats, setStats] = useState({ totalStudents: 0, totalTpos: 0, totalCoordinators: 0, activeDrives: 0 });
+  const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState({ totalStudents: 0, totalTpos: 0, totalCoordinators: 0, totalRecruiters: 0, activeDrives: 0 });
   const [usersList, setUsersList] = useState([]);
-  const [loading, setLoading] = useState(false);
-  
-  // ✅ NEW: Maintenance Mode State
   const [isMaintenanceMode, setIsMaintenanceMode] = useState(false);
 
-  const loadData = () => {
-    if (tab === "overview") {
-      fetch("http://localhost:8080/api/admin/stats")
-        .then(res => res.json())
-        .then(data => setStats(data))
-        .catch(err => console.error("Failed to fetch stats:", err));
+  async function loadAll() {
+    setLoading(true);
+    try {
+      const [st, us, maint] = await Promise.all([
+        apiJson("/api/admin/stats").catch(() => ({})),
+        apiJson("/api/admin/users").catch(() => []),
+        apiJson("/api/admin/maintenance").catch(() => ({ maintenanceMode: false })),
+      ]);
+      setStats(st);
+      setUsersList(Array.isArray(us) ? us : []);
+      setIsMaintenanceMode(Boolean(maint.maintenanceMode));
+    } finally {
+      setLoading(false);
     }
-
-    if (tab === "users") {
-      setLoading(true);
-      fetch("http://localhost:8080/api/admin/users")
-        .then(res => res.json())
-        .then(data => {
-          setUsersList(Array.isArray(data) ? data : []);
-          setLoading(false);
-        })
-        .catch(err => {
-          console.error("Failed to fetch users:", err);
-          setLoading(false);
-        });
-    }
-
-    // ✅ Load Maintenance status when entering Settings tab
-    if (tab === "settings") {
-      fetch("http://localhost:8080/api/admin/maintenance")
-        .then(res => res.json())
-        .then(data => setIsMaintenanceMode(data.maintenanceMode))
-        .catch(err => console.error("Failed to fetch maintenance status:", err));
-    }
-  };
+  }
 
   useEffect(() => {
-    loadData();
-  }, [tab]);
+    loadAll();
+  }, []);
 
-  const handleDeleteUser = async (userId) => {
-    if(window.confirm("Are you sure you want to permanently delete this user? This cannot be undone.")) {
-      try {
-        const res = await fetch(`http://localhost:8080/api/admin/users/${userId}`, { method: "DELETE" });
-        if (res.ok) {
-          setUsersList(prev => prev.filter(u => u.id !== userId));
-          alert("User deleted successfully.");
-          loadData();
-        } else {
-          alert("Failed to delete user.");
-        }
-      } catch (error) {
-        alert("Cannot connect to server to delete user.");
-      }
+  async function toggleUserActive(id) {
+    try {
+      await apiJson(`/api/admin/users/${id}/toggle-active`, { method: "PUT" });
+      toast.success("User active status updated.");
+      loadAll();
+    } catch (err) {
+      toast.error(err.message);
     }
-  };
+  }
 
-  // ✅ NEW: Toggle Maintenance Mode Function
-  const toggleMaintenance = async () => {
-    const newState = !isMaintenanceMode;
-    const msg = newState 
-      ? "⚠️ WARNING: Enabling Maintenance Mode will immediately lock out all Students, TPOs, and Coordinators. Do you wish to proceed?" 
-      : "Disable Maintenance Mode? All users will be able to log in again.";
-      
-    if (window.confirm(msg)) {
-      try {
-        const res = await fetch("http://localhost:8080/api/admin/maintenance", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: newState })
-        });
-        const data = await res.json();
-        setIsMaintenanceMode(data.maintenanceMode);
-        alert(data.maintenanceMode ? "System is now in Maintenance Mode." : "System is back online.");
-      } catch (error) {
-        alert("Failed to communicate with the server.");
-      }
+  async function verifyUser(id) {
+    try {
+      await apiJson(`/api/users/verify/${id}`, { method: "POST" });
+      toast.success("User verified!");
+      loadAll();
+    } catch (err) {
+      toast.error(err.message);
     }
-  };
+  }
+
+  async function deleteUser(id) {
+    if (!window.confirm("Permanently delete this user?")) return;
+    try {
+      await apiJson(`/api/admin/users/${id}`, { method: "DELETE" });
+      toast.info("User deleted.");
+      loadAll();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  }
+
+  async function toggleMaintenance() {
+    const next = !isMaintenanceMode;
+    try {
+      const res = await apiJson("/api/admin/maintenance", {
+        method: "POST",
+        body: JSON.stringify({ status: next }),
+      });
+      setIsMaintenanceMode(Boolean(res.maintenanceMode));
+      toast.warning(res.maintenanceMode ? "Maintenance mode ENABLED." : "System is back ONLINE.");
+    } catch (err) {
+      toast.error(err.message);
+    }
+  }
+
+  const roleChart = [
+    { role: "Students", count: stats.totalStudents || 0 },
+    { role: "TPOs", count: stats.totalTpos || 0 },
+    { role: "Recruiters", count: stats.totalRecruiters || 0 },
+    { role: "Coordinators", count: stats.totalCoordinators || 0 },
+  ];
+
+  const navItems = [
+    { id: "overview", label: "System Overview", icon: <LayoutDashboard size={16} /> },
+    { id: "users", label: "User Directory", icon: <Users size={16} />, badge: usersList.length },
+    { id: "settings", label: "Maintenance & Security", icon: <Settings size={16} /> },
+  ];
 
   return (
-    <div className="dash-layout">
-      {/* SIDEBAR */}
-      <div className="dash-sidebar">
-        <div className="s-logo">Placement<span>Portal</span></div>
-        <div className="s-user">
-          <div className="s-avatar" style={{background: '#e11d48'}}>{(user.name || 'A').charAt(0).toUpperCase()}</div>
-          <div className="s-name">{user.name}</div>
-          <div className="s-role">System Admin</div>
-        </div>
-        <div className="dash-nav">
-          {[['overview', '📊', 'System Overview'], ['users', '👥', 'Manage Users'], ['settings', '⚙️', 'System Settings']].map(([id, icon, label]) => (
-            <a key={id} className={tab === id ? 'active' : ''} onClick={() => setTab(id)}>
-              <span className="nav-icon">{icon}</span> {label}
-            </a>
-          ))}
-        </div>
-        <div className="dash-logout"><button onClick={onLogout}>← Logout</button></div>
-      </div>
-
-      {/* MAIN CONTENT */}
-      <div className="dash-main">
-        {/* OVERVIEW TAB */}
-        {tab === 'overview' && (
-          <div>
-            <div className="dash-topbar">
-              <div><h1>Admin Overview</h1><p>Live system-wide placement statistics</p></div>
-              <button className="action-btn btn-view" onClick={loadData}>🔄 Refresh Data</button>
-            </div>
-            
-            <div className="stat-cards">
-              <div className="stat-card" style={{borderTop: '4px solid #3b82f6'}}><div className="stat-val">{stats.totalStudents}</div><div className="stat-label">Total Students</div></div>
-              <div className="stat-card" style={{borderTop: '4px solid #10b981'}}><div className="stat-val">{stats.totalTpos}</div><div className="stat-label">Total TPOs</div></div>
-              <div className="stat-card" style={{borderTop: '4px solid #8b5cf6'}}><div className="stat-val">{stats.totalCoordinators}</div><div className="stat-label">Coordinators</div></div>
-              <div className="stat-card" style={{borderTop: '4px solid #f59e0b'}}><div className="stat-val">{stats.activeDrives}</div><div className="stat-label">Active Drives</div></div>
-            </div>
-
-            <div className="profile-card">
-              <h3>System Health & Quick Actions</h3>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginTop: '15px' }}>
-                <div style={{ background: '#f8fafc', padding: '15px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                  <h4 style={{marginBottom: '10px'}}>🚀 System Status</h4>
-                  <p style={{fontSize: '14px', color: '#16a34a', fontWeight: 'bold'}}>✅ Connected to MySQL Database</p>
-                  <p style={{fontSize: '13px', color: '#64748b'}}>Tracking live real-time metrics.</p>
-                </div>
-                <div style={{ background: '#f8fafc', padding: '15px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                  <h4 style={{marginBottom: '10px'}}>🛠️ Quick Tools</h4>
-                  <button className="action-btn btn-view" onClick={() => setTab('users')}>Go to User Management</button>
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* USERS TAB */}
-        {tab === 'users' && (
-          <div>
-            <div className="dash-topbar">
-              <div><h1>Manage Users</h1><p>View or remove registered system users</p></div>
-              <button className="action-btn btn-view" onClick={loadData}>🔄 Refresh List</button>
-            </div>
-            
-            <div className="profile-card">
-              <h3>Live Database Users ({usersList.length})</h3>
-              {loading ? (
-                <p style={{padding: '20px', color: '#666'}}>Loading live user data from MySQL...</p>
-              ) : usersList.length === 0 ? (
-                <p style={{padding: '20px', color: '#666'}}>No users found in the database.</p>
-              ) : (
-                <div className="coord-table">
-                  <table style={{width: '100%', textAlign: 'left', borderCollapse: 'collapse'}}>
-                    <thead>
-                      <tr style={{background: '#f1f5f9', borderBottom: '2px solid #cbd5e1'}}>
-                        <th style={{padding: '12px'}}>Name</th>
-                        <th style={{padding: '12px'}}>Email</th>
-                        <th style={{padding: '12px'}}>Role</th>
-                        <th style={{padding: '12px'}}>Status</th>
-                        <th style={{padding: '12px'}}>Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {usersList.map((u) => (
-                        <tr key={u.id} style={{borderBottom: '1px solid #e2e8f0'}}>
-                          <td style={{padding: '12px', fontWeight: 'bold'}}>{u.name}</td>
-                          <td style={{padding: '12px'}}>{u.email}</td>
-                          <td style={{padding: '12px'}}><span style={{background: '#e2e8f0', padding: '4px 8px', borderRadius: '4px', fontSize: '12px', fontWeight: 'bold'}}>{u.role}</span></td>
-                          <td style={{padding: '12px'}}>
-                            <span style={{color: u.status === 'Active' ? '#16a34a' : '#dc2626', fontWeight: 'bold'}}>
-                              {u.status}
-                            </span>
-                          </td>
-                          <td style={{padding: '12px'}}>
-                            <button 
-                              className="action-btn btn-delete" 
-                              onClick={() => handleDeleteUser(u.id)} 
-                              disabled={u.id === user.id}
-                              style={{ opacity: u.id === user.id ? 0.5 : 1, cursor: u.id === user.id ? 'not-allowed' : 'pointer'}}
-                            >
-                              {u.id === user.id ? "Current User" : "Delete"}
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* SETTINGS TAB */}
-        {tab === 'settings' && (
-          <div>
-            <div className="dash-topbar"><div><h1>System Settings</h1><p>Configure global platform rules</p></div></div>
-            <div className="profile-card">
-              <h3>Maintenance Mode</h3>
-              <p style={{color: '#64748b', fontSize: '14px', marginBottom: '15px'}}>
-                {isMaintenanceMode 
-                  ? "⚠️ System is currently LOCKED. Only Admins can access the portal." 
-                  : "Enable maintenance mode to temporarily prevent non-admins from logging in."}
-              </p>
-              
-              {/* ✅ NEW: Interactive Toggle Button */}
-              <button 
-                onClick={toggleMaintenance}
-                style={{ 
-                  background: isMaintenanceMode ? '#16a34a' : '#dc2626', 
-                  color: 'white', 
-                  padding: '12px 24px', 
-                  border: 'none', 
-                  borderRadius: '6px', 
-                  cursor: 'pointer',
-                  fontWeight: 'bold',
-                  fontSize: '14px'
-                }}
-              >
-                {isMaintenanceMode ? "Turn System Back Online" : "Enable Maintenance Mode"}
+    <DashboardShell
+      user={user}
+      roleLabel="System Admin"
+      accentColor="#e11d48"
+      navItems={navItems}
+      activeTab={tab}
+      onTabChange={setTab}
+      onLogout={onLogout}
+      dark={dark}
+      onToggleTheme={onToggleTheme}
+      commandExtras={[
+        {
+          id: "go-tpo",
+          label: "Open TPO Command Center",
+          group: "Switch View",
+          icon: <ArrowUpRight size={14} />,
+          action: () => navigate("/tpo"),
+        },
+      ]}
+    >
+      {tab === "overview" && (
+        <div>
+          <div className="page-head">
+            <div><h1>System Administration Overview</h1><p>Platform-wide user health, RBAC governance, and placement operations.</p></div>
+            <div className="head-actions">
+              <button className="btn-primary" onClick={() => navigate("/tpo")}>
+                Open TPO Command Center <ArrowUpRight size={15} />
               </button>
             </div>
           </div>
-        )}
-      </div>
-    </div>
+
+          {loading ? (
+            <StatSkeleton count={4} />
+          ) : (
+            <div className="stat-grid">
+              <div className="stat-card"><div className="stat-card-top"><span className="stat-title">Students</span></div><div className="stat-value tabular-nums">{stats.totalStudents || 0}</div></div>
+              <div className="stat-card"><div className="stat-card-top"><span className="stat-title">Recruiters / HR</span></div><div className="stat-value tabular-nums">{stats.totalRecruiters || 0}</div></div>
+              <div className="stat-card"><div className="stat-card-top"><span className="stat-title">TPO &amp; Coordinators</span></div><div className="stat-value tabular-nums">{(stats.totalTpos || 0) + (stats.totalCoordinators || 0)}</div></div>
+              <div className="stat-card"><div className="stat-card-top"><span className="stat-title">Active Drives</span></div><div className="stat-value tabular-nums">{stats.activeDrives || 0}</div></div>
+            </div>
+          )}
+
+          <div className="panel-card">
+            <div className="panel-card-header"><h3>User Role Distribution</h3></div>
+            <div style={{ height: 240 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={roleChart}>
+                  <XAxis dataKey="role" tick={{ fontSize: 12 }} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                  <Tooltip />
+                  <Bar dataKey="count" fill="#e11d48" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === "users" && (
+        <div>
+          <div className="page-head">
+            <div><h1>Manage System Users ({usersList.length})</h1><p>Verify accounts, suspend access, or remove stale records.</p></div>
+            <button className="btn-secondary" onClick={loadAll}>Refresh</button>
+          </div>
+          <div className="panel-card">
+            <div className="table-wrap">
+              <table className="data-table">
+                <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Verified</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody>
+                  {usersList.map((u) => (
+                    <tr key={u.id}>
+                      <td><strong>{u.name}</strong></td>
+                      <td>{u.email}</td>
+                      <td><span className="pill pill-indigo">{u.role}</span></td>
+                      <td>{u.isVerified ? <span className="pill pill-emerald">Verified</span> : <span className="pill pill-amber">Pending</span>}</td>
+                      <td><span className={`pill ${u.status === "Active" ? "pill-emerald" : "pill-danger"}`}>{u.status}</span></td>
+                      <td>
+                        <div className="head-actions">
+                          {!u.isVerified && <button className="btn-emerald" style={{ padding: "5px 10px", fontSize: 12 }} onClick={() => verifyUser(u.id)}><CheckCircle2 size={13} /> Verify</button>}
+                          <button className="btn-secondary" style={{ padding: "5px 10px", fontSize: 12 }} disabled={u.id === user.id} onClick={() => toggleUserActive(u.id)}>
+                            {u.status === "Active" ? "Suspend" : "Activate"}
+                          </button>
+                          <button className="btn-danger" style={{ padding: "5px 10px", fontSize: 12 }} disabled={u.id === user.id} onClick={() => deleteUser(u.id)}>
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === "settings" && (
+        <div className="panel-card stack-md">
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <ShieldAlert size={20} style={{ color: "var(--amber)" }} />
+            <h3>Global Maintenance Mode</h3>
+          </div>
+          <p className="muted-text">
+            {isMaintenanceMode
+              ? "Maintenance Mode is ACTIVE. Only System Admins can sign in."
+              : "Portal is online for all Students, TPOs, Recruiters, and Coordinators."}
+          </p>
+          <div>
+            <button className={isMaintenanceMode ? "btn-emerald" : "btn-danger"} onClick={toggleMaintenance}>
+              {isMaintenanceMode ? "Bring System Back Online" : "Enable Maintenance Mode"}
+            </button>
+          </div>
+        </div>
+      )}
+    </DashboardShell>
   );
 }
